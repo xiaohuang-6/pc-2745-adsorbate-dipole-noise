@@ -1,0 +1,16 @@
+=== [1/4] Deterministic solver + double-run byte-identical verify.py ===
+{"checks": {"dutta_horn_and_patch_crossover": "PASS", "exact_integrals_and_quadrupole": "PASS", "legacy_audit_and_repaired_scaling": "PASS", "literature_benchmarks_and_provenance": "PASS", "topping_and_au111_lattice_gas": "PASS"}, "claim": "partial result", "metrics": {"Iz_inf_over_pi": 0.75, "boldin_SE_vs_paper_pct": 0.962, "dh_broad_saddle_abs_diff": 0.00244, "inplane_quad_ratio_40um_za3A": 1.40625e-10, "legacy_mc_rel_var_spatial": 159.962007, "repaired_Sd4_max_rel_spread": 0.0, "topping_image_sum_ratio": 1.4402, "truncation_deficit_R8d": 0.0001482488}, "problem": "PC-2745", "status": "PASS"}
+BYTE_IDENTICAL=PASS
+=== [2/4] Adversarial tamper tests (8/8 must FAIL) ===
+TAMPER_CAUGHT=1_corrupt_Iz_inf
+TAMPER_CAUGHT=2_corrupt_truncation_deficit
+TAMPER_CAUGHT=3_break_d4_scaling
+TAMPER_CAUGHT=4_corrupt_polarization_ratio
+TAMPER_CAUGHT=5_corrupt_topping_sum
+TAMPER_CAUGHT=6_fake_noninteracting_Sq
+TAMPER_CAUGHT=7_corrupt_dutta_horn_sigma_min
+TAMPER_CAUGHT=8_corrupt_boldin_SE
+=== [3/4] Bytecode hygiene ===
+PYC_COUNT=0
+=== [4/4] Solver rerun byte-identity check ===
+SOLVER_BYTE_IDENTICAL=PASS

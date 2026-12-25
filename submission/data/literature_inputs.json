@@ -1,0 +1,139 @@
+{
+  "provenance_note": "Every numerical value below was extracted verbatim from public arXiv TeX sources opened during this audit (except Hite 2012, cited qualitatively via Brownnutt 2015 TeX and PRL 109, 103001 bibliographic metadata). Zero numbers are extrapolated or invented.",
+  "ray_2019_arXiv_1810.10199": {
+    "citation": "K. G. Ray, B. M. Rubenstein, W. Gu, and V. Lordi, New J. Phys. (2019), DOI: 10.1088/1367-2630/ab1875, arXiv:1810.10199v2",
+    "table9_Au_vibrational_onset": [
+      {"species": "N2-Au", "dE_10_meV": 4.93, "T_onset_K": 28.8},
+      {"species": "Benzene-Au", "dE_10_meV": 4.98, "T_onset_K": 29.0},
+      {"species": "CO2-Au", "dE_10_meV": 5.38, "T_onset_K": 31.4},
+      {"species": "CH4-Au", "dE_10_meV": 6.38, "T_onset_K": 37.2},
+      {"species": "C2H6-Au", "dE_10_meV": 7.38, "T_onset_K": 43.1},
+      {"species": "C2H2-Au", "dE_10_meV": 8.25, "T_onset_K": 48.2},
+      {"species": "C2H4-Au", "dE_10_meV": 8.79, "T_onset_K": 51.3},
+      {"species": "H2O-Au", "dE_10_meV": 14.5, "T_onset_K": 84.8},
+      {"species": "CO-Au", "dE_10_meV": 18.1, "T_onset_K": 106.0},
+      {"species": "O2-Au", "dE_10_meV": 23.6, "T_onset_K": 138.0},
+      {"species": "O-Au", "dE_10_meV": 25.0, "T_onset_K": 146.0},
+      {"species": "C-Au", "dE_10_meV": 48.0, "T_onset_K": 280.0}
+    ],
+    "au_acoustic_phonon_cutoff_meV": 21.0,
+    "supplement_table9_residence_time_s": {
+      "temperatures_K": [100, 200, 295, 400, 500],
+      "CH4":  [1.1e-4, 7.5e-9, 3.4e-10, 6.2e-11, 2.4e-11],
+      "C2H2": [5.3e4,  1.8e-4, 3.4e-7,  1.1e-8,  1.5e-9],
+      "CO":   [4.5e9,  2.9e-2, 7.2e-6,  7.4e-8,  5.6e-9],
+      "C6H6": [7.0e27, 5.8e7,  2.0e1,   5.3e-3,  5.2e-5]
+    },
+    "note_factor_mismatch": "Main text Eq. (1) states n_dot = q^2/(2 m_I hbar omega_t) * S_E(omega_t), while Eq. (2) writes S_E = (3 pi sigma S_mu)/(2 (4 pi eps_0)^2 d^4) with two-sided S_mu(omega) = int_{-inf}^{inf} C_mu(tau) e^{i omega tau} dtau (which is one-sided S_E^(1) in Brownnutt 2015, pairing with 4 m_I, not 2 m_I). Eq. (3) writes pi instead of 3 pi/4 for in-plane isotropic dipole component."
+  },
+  "foulon_2022_arXiv_2107.01177": {
+    "citation": "B. L. Foulon, K. G. Ray, C.-E. Kim, Y. Liu, B. M. Rubenstein, and V. Lordi, Phys. Rev. A 105, 013107 (2022), DOI: 10.1103/physreva.105.013107, arXiv:2107.01177v1",
+    "ch4_au111_min_energy_eV": -0.1625,
+    "ch4_au111_min_dist_angstrom": 3.16,
+    "dipole_changes_meA": {
+      "collective_surface_motions_subML_max": 5.0,
+      "layer2_pushing_superML_range": [3.0, 10.0],
+      "surface_shifts_superML_max": 3.0,
+      "layer_exchanges_superML_range": [38.0, 48.0]
+    },
+    "subML_1_over_omega_window_K": [20, 40],
+    "subML_1_over_omega_window_Hz": [1.0e6, 1.0e9],
+    "note_psd_fix": "Eq. (1) correctly restores 4 m_I hbar omega_t matching one-sided S_E from Eq. (2)."
+  },
+  "experiments": {
+    "daniilidis_2014_arXiv_1307.7194": {
+      "citation": "N. Daniilidis et al., arXiv:1307.7194v1 (2013/2014)",
+      "electrode_material": "Ti/Al/Cu (50/50 at.% Cu/Al surface with Al oxide before cleaning)",
+      "ion_species": "40Ca+",
+      "ion_mass_amu": 39.962591,
+      "d_m": 100e-6,
+      "T_K": 300.0,
+      "pre_clean": {
+        "f_low_Hz": 246e3, "ndot_low_s": 5000.0, "ndot_low_err": 1000.0,
+        "f_high_Hz": 852e3, "ndot_high_s": 200.0, "ndot_high_err": 10.0,
+        "alpha": 1.27, "alpha_err": 0.23
+      },
+      "post_clean": {
+        "f_low_Hz": 200e3, "ndot_low_s": 30.0, "ndot_low_err": 1.0,
+        "f_high_Hz": 580e3, "ndot_high_s": 3.8, "ndot_high_err": 0.5,
+        "alpha": 0.95, "alpha_err": 0.28
+      },
+      "auger_coverage_ML": {
+        "calibration_1_generic": {
+          "O": {"A_bake": 0.02, "B_clean1": 0.002, "C_40d": 0.02, "D_clean2": 0.01},
+          "C": {"A_bake": 0.08, "B_clean1": 0.01,  "C_40d": 0.03, "D_clean2": 0.02}
+        },
+        "calibration_2_empirical": {
+          "O": {"A_bake": 0.8, "B_clean1": 0.3, "C_40d": 1.1, "D_clean2": 0.7},
+          "C": {"A_bake": 0.6, "B_clean1": 0.1, "C_40d": 0.3, "D_clean2": 0.2}
+        }
+      },
+      "note": "Post-cleaning stages B (2 days) and C (40 days) gave consistent heating rates despite C rising 2-3x and O rising 4-10x in Auger spectra."
+    },
+    "boldin_2018_arXiv_1708.03147": {
+      "citation": "I. A. Boldin, A. Kraft, and C. Wunderlich, Phys. Rev. Lett. 120, 023201 (2018), DOI: 10.1103/PhysRevLett.120.023201, arXiv:1708.03147v1",
+      "electrode_material": "electroplated Au on sapphire",
+      "ion_species": "172Yb+",
+      "ion_mass_amu": 171.936382,
+      "d_m": 134e-6,
+      "d_err_m": 1.5e-6,
+      "f_Hz": 290e3,
+      "f_err_Hz": 3e3,
+      "T_K": 300.0,
+      "P_K_per_s": 0.0287,
+      "P_err_K_per_s": 0.0032,
+      "reported_Gamma_per_ms": 3.1,
+      "reported_Gamma_err_per_ms": 0.35,
+      "reported_SE_SI": 1.78e-11,
+      "reported_SE_err_SI": 0.20e-11,
+      "beta": 3.79, "beta_err": 0.12,
+      "alpha": 1.13, "alpha_err": 0.10,
+      "internal_note": "P = 0.0287 K/s gives S_E = 4 m k_B P / e^2 = 1.763e-11 V^2 m^-2 Hz^-1 (matching 1.78e-11 within 1.0%), whereas Gamma = P k_B / (h f) = 2.062 quanta/ms, a 1.50x discrepancy relative to the paper text value of 3.1 quanta/ms."
+    },
+    "mckay_2021_arXiv_2102.00965": {
+      "citation": "K. S. McKay et al., Phys. Rev. A 104, 052610 (2021), DOI: 10.1103/PhysRevA.104.052610, arXiv:2102.00965v2",
+      "electrode_material": "5 um electroplated Au on quartz",
+      "ion_species": "25Mg+",
+      "ion_mass_amu": 24.985837,
+      "d_m": 59e-6,
+      "f_Hz": 4.7e6,
+      "T_K": 300.0,
+      "trap_baseline_ndot_s": 39.0,
+      "trap_baseline_reported_SE_SI": 7.0e-13,
+      "untreated_Au_meander_ndot_s": 500.0,
+      "untreated_Au_meander_err_plus": 300.0,
+      "untreated_Au_meander_err_minus": 200.0,
+      "beta_2d_surface_electrode": 3.9,
+      "beta_2d_err": 0.5,
+      "beta_stylus": 2.9,
+      "beta_stylus_err": 0.5
+    },
+    "sedlacek_2018_arXiv_1712.00188": {
+      "citation": "J. A. Sedlacek et al., Phys. Rev. A 97, 020302 (2018), DOI: 10.1103/PhysRevA.97.020302, arXiv:1712.00188v1",
+      "electrode_material": "polycrystalline sputtered Nb",
+      "ion_species": "88Sr+",
+      "d_range_m": [29e-6, 83e-6],
+      "beta_295K": 3.9, "beta_295K_err": 0.2,
+      "beta_5K": 4.0, "beta_5K_err": 0.2,
+      "ratio_295K_to_5K_approx": 100.0
+    },
+    "an_2019_arXiv_1906.06489": {
+      "citation": "D. An et al., Phys. Rev. A 100, 063405 (2019), DOI: 10.1103/PhysRevA.100.063405, arXiv:1906.06489v2",
+      "electrode_material": "Ti/Al/Cu (15 nm Ti, 500 nm Al, 30 nm Cu double-layered)",
+      "d_range_m": [50e-6, 300e-6],
+      "beta": 2.6,
+      "normal_to_planar_ratio_approx": 2.0,
+      "exponential_patch_zeta_m": 106e-6
+    },
+    "noel_2019_arXiv_1809.05624": {
+      "citation": "C. Noel et al., Phys. Rev. A 99, 063427 (2019), DOI: 10.1103/PhysRevA.99.063427, arXiv:1809.05624v2",
+      "electrode_material": "Ti/Al/Cu (15 nm Ti, 500 nm Al, 30 nm Cu)",
+      "T_range_K": [300.0, 530.0],
+      "f_Hz": 1.0e6,
+      "power_law_300_400K_gamma": 1.8,
+      "power_law_300_400K_gamma_err": 0.1,
+      "tlf_Ea_range_eV": [0.35, 0.65],
+      "attempt_time_s": 1.0e-13
+    }
+  }
+}
