@@ -283,6 +283,7 @@ def repaired_exact_spectrum(
     delta_asym_eV: float = 0.0,
     neighbor_mode: str = "corrected_fO",
     topping_mu_eff_D: Optional[Tuple[float, float]] = None,
+    barrier_shift_per_nn_eV: float = 0.0,
 ) -> Dict[str, List[float]]:
     """
     Repaired exact deterministic one-sided S_E(omega) for both normal (perp) and
@@ -292,9 +293,16 @@ def repaired_exact_spectrum(
       - Asymmetry factor sech^2(Delta / (2 k_B T))
       - Optional ideal-metal image dipole enhancement (4x for free normal dipole;
         MUST remain False when inserting DFT slab dipoles that already include screening)
+      - barrier_shift_per_nn_eV defaults to 0.0 (removes the undocumented legacy
+        +0.01*n eV barrier shift present in archived solve.py; pass 0.01 only for
+        explicit sensitivity comparison against Revision 1 / legacy solve.py)
       - neighbor_mode:
-          "corrected_fO": n ~ Binom(6, frac_O) with Topping or linear mu
-          "topping_only": no linear +0.12*n boost; uses topping_mu_eff_D = (mu_O_eff, mu_C_eff)
+          "corrected_fO": replaces silent 0.2*frac with n ~ Binom(6, frac_O) while
+            retaining legacy linear mu = mu_0 * (1 + 0.12*n) solely for incremental
+            comparison with archived solve.py
+          "topping_only": removes linear +0.12*n boost and uses
+            topping_mu_eff_D = (mu_O_eff, mu_C_eff) (strictly independent of n when
+            barrier_shift_per_nn_eV == 0.0)
     """
     patch = exact_patch_integrals(None)
     img_factor = 4.0 if image_dipole else 1.0
@@ -329,7 +337,7 @@ def repaired_exact_spectrum(
             else:
                 mu = DEBYE_CM * mu0_d * (1.0 + 0.12 * n)
             w_base = pn * asym_factor * (mu * mu)
-            eb_mean = eb0 + 0.01 * n
+            eb_mean = eb0 + barrier_shift_per_nn_eV * n
             for i, w in enumerate(omegas):
                 lor = w_base * lorentzian_gaussian_integral(
                     w, T_K, eb_mean, sigma_b, t1_pref, k_b_ev=K_B_EV
@@ -477,6 +485,27 @@ def topping_binary_zero_crossing_ML(
 # ---------------------------------------------------------------------------
 # 5. Deterministic canonical Metropolis lattice-gas MC on Au(111)
 # ---------------------------------------------------------------------------
+
+def triangular_qmin_vectors(L: int) -> List[Tuple[Tuple[int, int], Tuple[float, float]]]:
+    """
+    Returns the 3 independent shortest nonzero reciprocal wavevectors for an L x L
+    periodic triangular lattice with real-space basis a1 = (1, 0), a2 = (1/2, sqrt(3)/2)
+    and reciprocal basis b1 = (2pi/L)(1, -1/sqrt(3)), b2 = (2pi/L)(0, 2/sqrt(3)).
+
+    The 6-fold shortest star (|q| = q_min = 4 pi / (L sqrt(3))) consists of
+    +-(1, 0), +-(0, 1), and +-(1, 1). (Note: (1, -1) has length sqrt(3) * q_min.)
+    By inversion symmetry S(-q) = S(q), averaging over (1, 0), (0, 1), (1, 1)
+    covers the entire first star.
+    """
+    scale = 2.0 * math.pi / L
+    inv_sqrt3 = 1.0 / math.sqrt(3.0)
+    out = []
+    for mi, mj in ((1, 0), (0, 1), (1, 1)):
+        qx = scale * mi
+        qy = scale * (-mi + 2.0 * mj) * inv_sqrt3
+        out.append(((mi, mj), (qx, qy)))
+    return out
+
 
 def au111_lattice_gas_mc(
     L: int = 12,
@@ -645,13 +674,14 @@ def au111_lattice_gas_mc(
     for _ in range(n_eq_sweeps):
         sweep()
 
-    # Precompute smallest reciprocal wavevectors (6 equivalent stars for triangular lattice)
-    # b1 = (2pi/L)(1, -1/sqrt(3)), b2 = (2pi/L)(0, 2/sqrt(3))
-    q_vecs = []
-    for mi, mj in ((1, 0), (0, 1), (1, -1)):
-        qx = (2.0 * math.pi / L) * mi
-        qy = (2.0 * math.pi / L) * (-mi / math.sqrt(3.0) + 2.0 * mj / math.sqrt(3.0))
-        q_vecs.append([(math.cos(qx * x + qy * y), math.sin(qx * x + qy * y)) for x, y in coords])
+    # Precompute the 3 independent shortest reciprocal wavevectors covering the 6-fold star
+    # b1 = (2pi/L)(1, -1/sqrt(3)), b2 = (2pi/L)(0, 2/sqrt(3)); |q_min| = 4pi / (L sqrt(3))
+    q_info = triangular_qmin_vectors(L)
+    q_min_len = 4.0 * math.pi / (L * math.sqrt(3.0))
+    q_vecs = [
+        [(math.cos(qx * x + qy * y), math.sin(qx * x + qy * y)) for x, y in coords]
+        for _, (qx, qy) in q_info
+    ]
 
     sq_sum = 0.0
     sq_dip_sum = 0.0
@@ -728,6 +758,8 @@ def au111_lattice_gas_mc(
         "z_a_A": (z_a_m * 1.0e10) if finite_height else 0.0,
         "finite_height": finite_height,
         "nn_effective_factor": nn_eff_factor,
+        "q_min_miller": [[mi, mj] for (mi, mj), _ in q_info],
+        "q_min_norm_over_qmin": [math.hypot(qx, qy) / q_min_len for _, (qx, qy) in q_info],
         "interacting": interacting,
         "accept_rate": n_accept / max(n_try, 1),
         "S_qmin_density": s_q_raw,
@@ -771,6 +803,8 @@ def au111_lattice_gas_mc_multiseed(
         "z_a_A": runs[0]["z_a_A"],
         "finite_height": runs[0]["finite_height"],
         "nn_effective_factor": runs[0]["nn_effective_factor"],
+        "q_min_miller": runs[0]["q_min_miller"],
+        "q_min_norm_over_qmin": runs[0]["q_min_norm_over_qmin"],
         "interacting": runs[0]["interacting"],
         "mu_O_D": kwargs.get("mu_O_D", 0.50),
         "mu_C_D": kwargs.get("mu_C_D", 0.25),
@@ -1034,6 +1068,16 @@ def main() -> None:
             "ratio_repaired_to_legacy_1MHz": rep_corr["S_perp"][16] / leg_vals[16],
         }
 
+    # Explicit d=40 um, T=300 K, frac_O=0.5, f=1 MHz ablation (including Revision-1 +0.01 eV/nn reference)
+    rep_d40_corr_noimg = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="corrected_fO")
+    rep_d40_corr_img4x = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="corrected_fO")
+    rep_d40_bare_noimg = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="topping_only", topping_mu_eff_D=(0.18, 0.07))
+    rep_d40_bare_img4x = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only", topping_mu_eff_D=(0.18, 0.07))
+    rep_d40_top_noimg = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="topping_only", topping_mu_eff_D=(top_2e18["mu_O_eff_D"], top_2e18["mu_C_eff_D"]))
+    rep_d40_top_img4x = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only", topping_mu_eff_D=(top_2e18["mu_O_eff_D"], top_2e18["mu_C_eff_D"]))
+    rev1_d40_corr_noimg = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="corrected_fO", barrier_shift_per_nn_eV=0.01)
+    rev1_d40_top_img4x = repaired_exact_spectrum(40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only", topping_mu_eff_D=(top_2e18["mu_O_eff_D"], top_2e18["mu_C_eff_D"]), barrier_shift_per_nn_eV=0.01)
+
     # 5. Canonical Metropolis lattice-gas MC on Au(111) (8 independent seeds, corrected finite-height z_a=2 A)
     mc_seeds = (2745, 2746, 2747, 2748, 2749, 2750, 2751, 2752)
     mc_common = dict(L=12, theta=0.30, frac_O=0.50, T_K=300.0, z_a_m=2.0e-10, finite_height=True, n_eq_sweeps=600, n_prod_sweeps=1200)
@@ -1138,6 +1182,20 @@ def main() -> None:
             "archive_full_grid_stats": legacy["scatter_stats_all_264x33_Sd4"],
         },
         "repaired_d_sweep_T300_frac0p5_f1MHz": repaired_d_sweep,
+        "repaired_d40_ablation_T300_f1MHz": {
+            "barrier_shift_per_nn_eV_default": 0.0,
+            "legacy_exact": d40_curves["300"]["f_1MHz_legacy"],
+            "corrected_fO_no_image": rep_d40_corr_noimg["S_perp"][0],
+            "corrected_fO_image4x": rep_d40_corr_img4x["S_perp"][0],
+            "bare_no_boost_no_image": rep_d40_bare_noimg["S_perp"][0],
+            "bare_no_boost_image4x": rep_d40_bare_img4x["S_perp"][0],
+            "topping_2A_no_image": rep_d40_top_noimg["S_perp"][0],
+            "topping_2A_image4x": rep_d40_top_img4x["S_perp"][0],
+            "rev1_shift_0p01eV_corrected_fO_no_image": rev1_d40_corr_noimg["S_perp"][0],
+            "rev1_shift_0p01eV_topping_2A_image4x": rev1_d40_top_img4x["S_perp"][0],
+            "gap_vs_mckay_2021_meander_topping_image4x": benchmarks["mckay_2021_Au_untreated_meander"]["SE_scaled_40um_1MHz_d4_f1_SI"] / rep_d40_top_img4x["S_perp"][0],
+            "gap_vs_boldin_2018_topping_image4x": benchmarks["boldin_2018_Au"]["SE_scaled_40um_1MHz_SI"] / rep_d40_top_img4x["S_perp"][0],
+        },
         "d40_frac0p5_temp_sweep": d40_curves,
         "topping_lattice_sums": {
             "square_no_image": lat_sq,
@@ -1181,7 +1239,11 @@ def main() -> None:
         lat_tri_img["nn_effective_factor"]))
     print("  Topping zero-cross: z_a=2A -> %.4f ML (mu_C@1ML=%+.5f D); z_a->0 -> %.4f ML" % (
         topping_zero_cross_2A, topping_sweep[-1]["mu_C_eff_D"], topping_zero_cross_za0))
-    print("  Lattice gas S(q_min)/random (8 seeds, z_a=2A): nonint=%.3f+-%.3f, dip(0.5/0.25D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=-20meV)=%.3f+-%.3f" % (
+    print("  Repaired @40um,300K,1MHz (no +0.01*n eV shift): corr_noimg=%.3e, corr_img4x=%.3e, top_img4x=%.3e (gap %.1fx-%.1fx)" % (
+        rep_d40_corr_noimg["S_perp"][0], rep_d40_corr_img4x["S_perp"][0], rep_d40_top_img4x["S_perp"][0],
+        benchmarks["mckay_2021_Au_untreated_meander"]["SE_scaled_40um_1MHz_d4_f1_SI"] / rep_d40_top_img4x["S_perp"][0],
+        benchmarks["boldin_2018_Au"]["SE_scaled_40um_1MHz_SI"] / rep_d40_top_img4x["S_perp"][0]))
+    print("  Lattice gas S(q_min)/random (8 seeds, z_a=2A, q=(1,0),(0,1),(1,1)): nonint=%.3f+-%.3f, dip(0.5/0.25D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=-20meV)=%.3f+-%.3f" % (
         mc_nonint["S_qmin_norm_by_random"], mc_nonint["S_qmin_norm_by_random_sd"],
         mc_int_low["S_qmin_norm_by_random"], mc_int_low["S_qmin_norm_by_random_sd"],
         mc_int_strong_dip["S_qmin_norm_by_random"], mc_int_strong_dip["S_qmin_norm_by_random_sd"],

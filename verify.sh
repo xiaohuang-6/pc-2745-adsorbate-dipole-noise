@@ -19,7 +19,7 @@ cmp -s "$TMP1" "$TMP2"
 cat "$TMP1"
 echo "BYTE_IDENTICAL=PASS"
 
-echo "=== [2/4] Adversarial tamper tests (12/12 must FAIL) ==="
+echo "=== [2/4] Adversarial tamper tests (15/15 must FAIL) ==="
 run_tamper() {
   local name="$1"
   local pycode="$2"
@@ -115,6 +115,32 @@ import json, pathlib, sys
 p = pathlib.Path(sys.argv[1]) / "submission/results.json"
 d = json.loads(p.read_text())
 d["au111_lattice_gas_mc"]["interacting_dipolar_0p5_0p25D"]["nn_effective_factor"] = 2.0
+p.write_text(json.dumps(d))
+'
+
+run_tamper "13_old_barrier_shift_0p01eV_repaired" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+for r in d["repaired_d_sweep_T300_frac0p5_f1MHz"]:
+    if r["d_um"] == 40.0:
+        r["S_perp_topping_image4x"] = 3.334234418739243e-12
+p.write_text(json.dumps(d))
+'
+
+run_tamper "14_old_wrong_qvec_1_neg1" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+d["au111_lattice_gas_mc"]["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["q_min_miller"][2] = [1, -1]
+p.write_text(json.dumps(d))
+'
+
+run_tamper "15_old_rev1_mc_Sq_jneg20" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+d["au111_lattice_gas_mc"]["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["S_qmin_norm_by_random"] = 0.9084
 p.write_text(json.dumps(d))
 '
 

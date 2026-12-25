@@ -101,6 +101,7 @@ def check_legacy_audit_and_repaired_scaling(res, legacy):
     assert_close("lor_gauss_vs_direct_z", val_res, val_dir, rtol=1e-9)
 
     # Check repaired d^-4 exact invariance & 4x image enhancement & R_p = 2 & corrected Topping point
+    # (with barrier_shift_per_nn_eV = 0.0, i.e., undocumented legacy +0.01*n eV shift removed)
     ds = res["repaired_d_sweep_T300_frac0p5_f1MHz"]
     if len(ds) != 6:
         raise AssertionError("FAIL repaired_d_sweep len")
@@ -108,16 +109,44 @@ def check_legacy_audit_and_repaired_scaling(res, legacy):
     kappa_eff_2A = res["topping_lattice_sums"]["triangular_Au111_za_2A_with_image"]["kappa_area_with_image"]
     sigma_ml = 1.0 / ((math.sqrt(3.0) / 2.0) * sr.AU_111_NN_M ** 2)
     top_chk = sr.topping_binary_solution(2.0e18 / sigma_ml, 0.5, kappa_area=kappa_eff_2A, image_factor=1.0)
+    ref_corr_40 = sr.repaired_exact_spectrum(
+        40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="corrected_fO",
+        barrier_shift_per_nn_eV=0.0,
+    )["S_perp"][0]
     ref_top_40 = sr.repaired_exact_spectrum(
         40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only",
         topping_mu_eff_D=(top_chk["mu_O_eff_D"], top_chk["mu_C_eff_D"]),
+        barrier_shift_per_nn_eV=0.0,
+    )["S_perp"][0]
+    ref_bare_40_noimg = sr.repaired_exact_spectrum(
+        40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="topping_only",
+        topping_mu_eff_D=(0.18, 0.07), barrier_shift_per_nn_eV=0.0,
     )["S_perp"][0]
     for row in ds:
         assert_close("repaired_Sd4_d%g" % row["d_um"], row["Sd4_perp_no_image"], ref_sd4, rtol=1e-13)
         assert_close("repaired_image4x_d%g" % row["d_um"], row["S_perp_image4x"] / row["S_perp_no_image"], 4.0, rtol=1e-13)
         assert_close("repaired_Rp_d%g" % row["d_um"], row["S_perp_no_image"] / row["S_par_no_image"], 2.0, rtol=1e-13)
         if row["d_um"] == 40.0:
+            assert_close("repaired_corr_40um_noshift", row["S_perp_no_image"], ref_corr_40, rtol=1e-12)
             assert_close("repaired_topping_40um", row["S_perp_topping_image4x"], ref_top_40, rtol=1e-12)
+    # Verify explicit ablation table consistency (including barrier_shift_per_nn_eV = 0.0 default)
+    abl = res["repaired_d40_ablation_T300_f1MHz"]
+    assert_close("abl_default_shift_zero", abl["barrier_shift_per_nn_eV_default"], 0.0, atol=1e-15)
+    assert_close("abl_corr_noimg", abl["corrected_fO_no_image"], ref_corr_40, rtol=1e-12)
+    assert_close("abl_bare_noimg", abl["bare_no_boost_no_image"], ref_bare_40_noimg, rtol=1e-12)
+    assert_close("abl_topping_img4x", abl["topping_2A_image4x"], ref_top_40, rtol=1e-12)
+    assert_close("abl_temp_300K_match", res["d40_frac0p5_temp_sweep"]["300"]["f_1MHz_repaired_perp"], ref_corr_40, rtol=1e-12)
+    # Verify Rev-1 +0.01 eV/nn reference sensitivity fields
+    rev1_top_40 = sr.repaired_exact_spectrum(
+        40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only",
+        topping_mu_eff_D=(top_chk["mu_O_eff_D"], top_chk["mu_C_eff_D"]),
+        barrier_shift_per_nn_eV=0.01,
+    )["S_perp"][0]
+    assert_close("abl_rev1_topping_ref", abl["rev1_shift_0p01eV_topping_2A_image4x"], rev1_top_40, rtol=1e-12)
+    # Verify gap ratios vs untreated Au traps
+    bm = res["experimental_benchmarks"]
+    assert_close("abl_gap_mckay", abl["gap_vs_mckay_2021_meander_topping_image4x"], bm["mckay_2021_Au_untreated_meander"]["SE_scaled_40um_1MHz_d4_f1_SI"] / ref_top_40, rtol=1e-12)
+    assert_close("abl_gap_boldin", abl["gap_vs_boldin_2018_topping_image4x"], bm["boldin_2018_Au"]["SE_scaled_40um_1MHz_SI"] / ref_top_40, rtol=1e-12)
 
     # Check asymmetry sech^2 suppression on single-barrier two-state dipole
     single_rep = sr.repaired_exact_spectrum(40e-6, 300.0, 1.0, [1e6], sigma_b=0.0, image_dipole=False, neighbor_mode="corrected_fO")
@@ -242,33 +271,56 @@ def check_topping_and_lattice_gas(res):
         "interacting_dipolar_1p0_0p5D_J0",
         "interacting_dipolar_1p0_0p5D_JCO_neg20meV",
     )
+    # Independent check of triangular first-star reciprocal wavevectors (must all have |q| = q_min)
+    L_mc = lg["non_interacting"]["L"]
+    q_min_exact = 4.0 * math.pi / (L_mc * math.sqrt(3.0))
+    a1_lat = (1.0, 0.0)
+    a2_lat = (0.5, 0.5 * math.sqrt(3.0))
+    q_info_chk = sr.triangular_qmin_vectors(L_mc)
+    if len(q_info_chk) != 3:
+        raise AssertionError("FAIL expected 3 independent q_min wavevectors")
+    seen_axes = set()
+    for (mi, mj), (qx, qy) in q_info_chk:
+        assert_close("qvec_norm_(%d,%d)" % (mi, mj), math.hypot(qx, qy), q_min_exact, rtol=1e-13)
+        assert_close("qvec_comm_a1_(%d,%d)" % (mi, mj), L_mc * (qx * a1_lat[0] + qy * a1_lat[1]) / (2.0 * math.pi), float(mi), atol=1e-12)
+        assert_close("qvec_comm_a2_(%d,%d)" % (mi, mj), L_mc * (qx * a2_lat[0] + qy * a2_lat[1]) / (2.0 * math.pi), float(mj), atol=1e-12)
+        canon = (mi, mj) if (mi > 0 or (mi == 0 and mj > 0)) else (-mi, -mj)
+        if canon in seen_axes:
+            raise AssertionError("FAIL duplicate +-q axis in triangular_qmin_vectors")
+        seen_axes.add(canon)
+
     for cname in req_cases:
         c = lg[cname]
         if not c["finite_height"] or abs(c["z_a_A"] - 2.0) > 1e-12:
             raise AssertionError("FAIL lattice gas case %s not finite-height z_a=2 A" % cname)
         assert_close("lg_nn_fac_%s" % cname, c["nn_effective_factor"], nn_fac_ind, rtol=1e-12)
+        if c["q_min_miller"] != [[1, 0], [0, 1], [1, 1]]:
+            raise AssertionError("FAIL wrong q_min_miller for %s: %r" % (cname, c["q_min_miller"]))
+        for qi, qratio in enumerate(c["q_min_norm_over_qmin"]):
+            assert_close("lg_qratio_%s_%d" % (cname, qi), qratio, 1.0, rtol=1e-12)
         if c["n_seeds"] < 4 or len(c["per_seed"]) != c["n_seeds"]:
             raise AssertionError("FAIL lattice gas seed count for %s" % cname)
-        vals = [r["S_qmin_norm_by_random"] for r in c["per_seed"]]
-        m_ind = sum(vals) / len(vals)
-        sd_ind = math.sqrt(sum((x - m_ind) ** 2 for x in vals) / (len(vals) - 1))
-        sem_ind = sd_ind / math.sqrt(len(vals))
-        assert_close("lg_mean_%s" % cname, c["S_qmin_norm_by_random"], m_ind, rtol=1e-12)
-        assert_close("lg_sd_%s" % cname, c["S_qmin_norm_by_random_sd"], sd_ind, rtol=1e-12)
-        assert_close("lg_sem_%s" % cname, c["S_qmin_norm_by_random_sem"], sem_ind, rtol=1e-12)
+        for skey in ("S_qmin_norm_by_random", "S_qmin_dipole"):
+            vals = [r[skey] for r in c["per_seed"]]
+            m_ind = sum(vals) / len(vals)
+            sd_ind = math.sqrt(sum((x - m_ind) ** 2 for x in vals) / (len(vals) - 1))
+            sem_ind = sd_ind / math.sqrt(len(vals))
+            assert_close("lg_mean_%s_%s" % (cname, skey), c[skey], m_ind, rtol=1e-12)
+            assert_close("lg_sd_%s_%s" % (cname, skey), c[skey + "_sd"], sd_ind, rtol=1e-12)
+            assert_close("lg_sem_%s_%s" % (cname, skey), c[skey + "_sem"], sem_ind, rtol=1e-12)
 
     assert_close("lg_nonint_Sq", lg["non_interacting"]["S_qmin_norm_by_random"], 1.0, atol=0.05)
     assert_close("lg_nonint_E", lg["non_interacting"]["site_interaction_std_eV"], 0.0, atol=1e-15)
     s_low = lg["interacting_dipolar_0p5_0p25D"]["S_qmin_norm_by_random"]
     s_hi_j0 = lg["interacting_dipolar_1p0_0p5D_J0"]["S_qmin_norm_by_random"]
     s_hi_jneg = lg["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["S_qmin_norm_by_random"]
-    # Pure dipolar repulsion monotonically suppresses S(q_min)/(1-theta)
-    if not (0.80 < s_low < 0.94):
+    # Pure dipolar repulsion monotonically suppresses S(q_min)/(1-theta) with true star (1,0),(0,1),(1,1)
+    if not (0.79 < s_low < 0.90):
         raise AssertionError("FAIL finite-height dipolar 0.5/0.25 D S(q_min) unexpected: %.4f" % s_low)
-    if not (0.55 < s_hi_j0 < s_low):
+    if not (0.54 < s_hi_j0 < 0.65 and s_hi_j0 < s_low):
         raise AssertionError("FAIL pure dipolar 1.0/0.5 D did not suppress below 0.5/0.25 D: %.4f vs %.4f" % (s_hi_j0, s_low))
-    # Attractive J_CO = -20 meV competes with softened finite-height repulsion (raises S(q_min) back toward ~0.91) and drives O-C ordering
-    if not (s_hi_jneg > s_hi_j0 + 0.15 and 0.82 < s_hi_jneg < 0.98):
+    # Attractive J_CO = -20 meV competes with softened finite-height repulsion (~0.86, ~14% suppression) and drives O-C ordering
+    if not (s_hi_jneg > s_hi_j0 + 0.18 and 0.78 < s_hi_jneg < 0.92):
         raise AssertionError("FAIL finite-height 1.0/0.5 D + J_CO=-20 meV S(q_min) unexpected: %.4f" % s_hi_jneg)
     if not (lg["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["pair_frac_OC"] > 0.60):
         raise AssertionError("FAIL negative J_CO did not enhance O-C ordering")

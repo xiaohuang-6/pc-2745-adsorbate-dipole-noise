@@ -1,7 +1,7 @@
 === [1/4] Deterministic solver + double-run byte-identical verify.py ===
-{"checks": {"dutta_horn_and_patch_crossover": "PASS", "exact_integrals_and_quadrupole": "PASS", "legacy_audit_and_repaired_scaling": "PASS", "literature_benchmarks_and_provenance": "PASS", "topping_and_au111_lattice_gas": "PASS"}, "claim": "partial result", "metrics": {"Iz_inf_over_pi": 0.75, "boldin_SE_vs_paper_pct": 0.962, "dh_broad_saddle_abs_diff": 0.00244, "inplane_quad_ratio_40um_za3A": 1.40625e-10, "legacy_mc_rel_var_spatial": 159.962007, "lg_Sq_0p5_0p25D_J0": 0.869, "lg_Sq_1p0_0p5D_Jneg20": 0.9084, "repaired_Sd4_max_rel_spread": 0.0, "topping_image_sum_ratio": 1.0667, "topping_nn_eff_factor_2A": 0.805195, "topping_zero_cross_2A_ML": 0.97787, "truncation_deficit_R8d": 0.0001482488}, "problem": "PC-2745", "status": "PASS"}
+{"checks": {"dutta_horn_and_patch_crossover": "PASS", "exact_integrals_and_quadrupole": "PASS", "legacy_audit_and_repaired_scaling": "PASS", "literature_benchmarks_and_provenance": "PASS", "topping_and_au111_lattice_gas": "PASS"}, "claim": "partial result", "metrics": {"Iz_inf_over_pi": 0.75, "boldin_SE_vs_paper_pct": 0.962, "dh_broad_saddle_abs_diff": 0.00244, "inplane_quad_ratio_40um_za3A": 1.40625e-10, "legacy_mc_rel_var_spatial": 159.962007, "lg_Sq_0p5_0p25D_J0": 0.843, "lg_Sq_1p0_0p5D_Jneg20": 0.8557, "repaired_Sd4_max_rel_spread": 0.0, "topping_image_sum_ratio": 1.0667, "topping_nn_eff_factor_2A": 0.805195, "topping_zero_cross_2A_ML": 0.97787, "truncation_deficit_R8d": 0.0001482488}, "problem": "PC-2745", "status": "PASS"}
 BYTE_IDENTICAL=PASS
-=== [2/4] Adversarial tamper tests (12/12 must FAIL) ===
+=== [2/4] Adversarial tamper tests (15/15 must FAIL) ===
 TAMPER_CAUGHT=1_corrupt_Iz_inf
 TAMPER_CAUGHT=2_corrupt_truncation_deficit
 TAMPER_CAUGHT=3_break_d4_scaling
@@ -14,6 +14,9 @@ TAMPER_CAUGHT=9_old_wrong_image_kernel_sum
 TAMPER_CAUGHT=10_old_za0_topping_at_0p75ML
 TAMPER_CAUGHT=11_corrupt_mc_per_seed_mean
 TAMPER_CAUGHT=12_old_nn_factor_2_in_mc
+TAMPER_CAUGHT=13_old_barrier_shift_0p01eV_repaired
+TAMPER_CAUGHT=14_old_wrong_qvec_1_neg1
+TAMPER_CAUGHT=15_old_rev1_mc_Sq_jneg20
 === [3/4] Bytecode hygiene ===
 PYC_COUNT=0
 === [4/4] Solver rerun byte-identity check ===
