@@ -100,15 +100,24 @@ def check_legacy_audit_and_repaired_scaling(res, legacy):
     val_dir = simpson_1d(direct_z, -8.0, 8.0, 2000)
     assert_close("lor_gauss_vs_direct_z", val_res, val_dir, rtol=1e-9)
 
-    # Check repaired d^-4 exact invariance & 4x image enhancement & R_p = 2
+    # Check repaired d^-4 exact invariance & 4x image enhancement & R_p = 2 & corrected Topping point
     ds = res["repaired_d_sweep_T300_frac0p5_f1MHz"]
     if len(ds) != 6:
         raise AssertionError("FAIL repaired_d_sweep len")
     ref_sd4 = ds[0]["Sd4_perp_no_image"]
+    kappa_eff_2A = res["topping_lattice_sums"]["triangular_Au111_za_2A_with_image"]["kappa_area_with_image"]
+    sigma_ml = 1.0 / ((math.sqrt(3.0) / 2.0) * sr.AU_111_NN_M ** 2)
+    top_chk = sr.topping_binary_solution(2.0e18 / sigma_ml, 0.5, kappa_area=kappa_eff_2A, image_factor=1.0)
+    ref_top_40 = sr.repaired_exact_spectrum(
+        40.0e-6, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only",
+        topping_mu_eff_D=(top_chk["mu_O_eff_D"], top_chk["mu_C_eff_D"]),
+    )["S_perp"][0]
     for row in ds:
         assert_close("repaired_Sd4_d%g" % row["d_um"], row["Sd4_perp_no_image"], ref_sd4, rtol=1e-13)
         assert_close("repaired_image4x_d%g" % row["d_um"], row["S_perp_image4x"] / row["S_perp_no_image"], 4.0, rtol=1e-13)
         assert_close("repaired_Rp_d%g" % row["d_um"], row["S_perp_no_image"] / row["S_par_no_image"], 2.0, rtol=1e-13)
+        if row["d_um"] == 40.0:
+            assert_close("repaired_topping_40um", row["S_perp_topping_image4x"], ref_top_40, rtol=1e-12)
 
     # Check asymmetry sech^2 suppression on single-barrier two-state dipole
     single_rep = sr.repaired_exact_spectrum(40e-6, 300.0, 1.0, [1e6], sigma_b=0.0, image_dipole=False, neighbor_mode="corrected_fO")
@@ -133,6 +142,31 @@ def check_legacy_audit_and_repaired_scaling(res, legacy):
     return {"max_repaired_Sd4_spread": max(abs(r["Sd4_perp_no_image"] - ref_sd4) / ref_sd4 for r in ds)}
 
 
+def independent_tri_image_sum(z_over_a, cutoff_cells=150):
+    """Independent finite-height vertical image lattice sum using (r^2 - 8z^2)/(r^2 + 4z^2)^(5/2)."""
+    area = 0.5 * math.sqrt(3.0)
+    r_cut = float(cutoff_cells) - 1.5
+    r2_cut = r_cut * r_cut
+    hz2 = 4.0 * z_over_a * z_over_a
+    h2z2 = 8.0 * z_over_a * z_over_a
+    s_dir = 0.0
+    s_img = 0.0
+    m = cutoff_cells + int(0.2 * cutoff_cells) + 3
+    for i in range(-m, m + 1):
+        for j in range(-m, m + 1):
+            if i == 0 and j == 0:
+                continue
+            x = i + 0.5 * j
+            y = j * area
+            r2 = x * x + y * y
+            if r2 <= r2_cut:
+                s_dir += r2 ** -1.5
+                s_img += (r2 - h2z2) / ((r2 + hz2) ** 2.5)
+    s_dir += 2.0 * math.pi / (area * r_cut)
+    s_img += 2.0 * math.pi * r2_cut / (area * ((r2_cut + hz2) ** 1.5))
+    return s_dir, s_img, (s_dir + s_img) * (area ** 1.5)
+
+
 def check_topping_and_lattice_gas(res):
     ts = res["topping_lattice_sums"]
     # Known classic Topping (1927) values: square = 9.03362, triangular S3 = 11.03418
@@ -141,36 +175,141 @@ def check_topping_and_lattice_gas(res):
     # Exact geometric relation kappa_tri = S3_tri * (sqrt(3)/2)^(3/2)
     geom = (math.sqrt(3.0) / 2.0) ** 1.5
     assert_close("Topping_tri_geom", ts["triangular_Au111_no_image"]["kappa_area_real"], ts["triangular_Au111_no_image"]["S3_real"] * geom, rtol=1e-14)
-    # Image enhancement must strictly lie between 1 and 2 times no-image sum
-    img_ratio = ts["triangular_Au111_za_2A_with_image"]["S3_with_image"] / ts["triangular_Au111_no_image"]["S3_real"]
-    if not (1.0 < img_ratio < 2.0):
-        raise AssertionError("FAIL image lattice sum ratio out of bounds: %.4f" % img_ratio)
 
-    # Binary Topping matrix residual and monotonic depolarization
+    # Independent verification of corrected finite-height image dipole sum at z_a = 2.0 A, a = 2.8838 A
+    z_over_a = 2.0 / 2.8838
+    s_dir_ind, s_img_ind, kappa_tot_ind = independent_tri_image_sum(z_over_a, cutoff_cells=150)
+    tri_img = ts["triangular_Au111_za_2A_with_image"]
+    assert_close("Topping_img_S3_only", tri_img["S3_img_only"], s_img_ind, rtol=1e-4)
+    assert_close("Topping_img_S3_tot", tri_img["S3_with_image"], s_dir_ind + s_img_ind, rtol=1e-4)
+    assert_close("Topping_img_kappa_tot", tri_img["kappa_area_with_image"], kappa_tot_ind, rtol=1e-4)
+    assert_close("Topping_img_geom", tri_img["kappa_area_with_image"], tri_img["S3_with_image"] * geom, rtol=1e-14)
+    img_ratio = tri_img["S3_with_image"] / ts["triangular_Au111_no_image"]["S3_real"]
+    assert_close("Topping_img_ratio", img_ratio, tri_img["image_to_direct_ratio"], rtol=1e-14)
+    # At z_a = 2 A, a = 2.8838 A, kappa_eff ~ 9.486 (1.0667x direct sum), NOT 12.807 (1.440x)
+    assert_close("Topping_img_kappa_approx", tri_img["kappa_area_with_image"], 9.48589, rtol=1e-4)
+    assert_close("Topping_img_ratio_approx", img_ratio, 1.06670, rtol=1e-4)
+    nn_fac_ind = 1.0 + (1.0 - 8.0 * z_over_a ** 2) / ((1.0 + 4.0 * z_over_a ** 2) ** 2.5)
+    assert_close("Topping_nn_factor", tri_img["nn_effective_factor"], nn_fac_ind, rtol=1e-12)
+
+    # Check exact integral identity: int_0^inf 2 pi r (r^2 - 8 z^2)/(r^2 + 4 z^2)^(5/2) dr == 0
+    # via tail formula at R -> 0: 2 pi R^2 / (R^2 + 4 z^2)^(3/2) -> 0
+    tail_test = simpson_1d(lambda r: r * (r * r - 8.0) / ((r * r + 4.0) ** 2.5), 0.0, 4.0, 4000)
+    tail_exact = -4.0 ** 2 / ((4.0 ** 2 + 4.0) ** 1.5)
+    assert_close("image_field_tail_identity", tail_test, tail_exact, rtol=1e-7)
+
+    # Binary Topping (primary finite-height z_a = 2 A model, image_factor = 1.0)
+    meta = res["topping_binary_meta"]
+    assert_close("Topping_meta_kappa", meta["kappa_eff_2A"], tri_img["kappa_area_with_image"], rtol=1e-13)
     sw = res["topping_binary_sweep_frac0p5"]
     prev_dep = 2.0
+    sigma_ml = 1.0 / ((math.sqrt(3.0) / 2.0) * sr.AU_111_NN_M ** 2)
     for row in sw:
+        ind_sol = sr.topping_binary_solution(row["theta"], 0.5, kappa_area=kappa_tot_ind, image_factor=1.0)
+        assert_close("Topping_muO_th%g" % row["theta"], row["mu_O_eff_D"], ind_sol["mu_O_eff_D"], rtol=1e-4)
+        assert_close("Topping_muC_th%g" % row["theta"], row["mu_C_eff_D"], ind_sol["mu_C_eff_D"], atol=1e-5)
         if row["matrix_residual_max"] > 1e-14:
             raise AssertionError("FAIL Topping matrix residual too large: %.3e" % row["matrix_residual_max"])
         if not (row["depolarization_factor_bar"] < prev_dep):
             raise AssertionError("FAIL Topping depolarization not strictly decreasing")
         prev_dep = row["depolarization_factor_bar"]
-    # Verify carbon effective dipole crosses zero (sign reversal) at high coverage
-    if not (sw[0]["mu_C_eff_D"] > 0.0 and sw[-1]["mu_C_eff_D"] < 0.0):
-        raise AssertionError("FAIL expected binary Topping C-dipole sign reversal")
+    # With corrected finite-height sum, mu_C is STILL positive at 0.75 ML (~+0.016 D) and marginally negative at 1.0 ML (~-0.0014 D)
+    row_075 = [r for r in sw if abs(r["theta"] - 0.75) < 1e-9][0]
+    row_100 = [r for r in sw if abs(r["theta"] - 1.00) < 1e-9][0]
+    if not (0.010 < row_075["mu_C_eff_D"] < 0.022):
+        raise AssertionError("FAIL corrected mu_C(0.75 ML) out of expected range: %.5f" % row_075["mu_C_eff_D"])
+    if not (-0.005 < row_100["mu_C_eff_D"] < 0.002):
+        raise AssertionError("FAIL corrected mu_C(1.00 ML) out of expected range: %.5f" % row_100["mu_C_eff_D"])
+    # Verify exact zero crossing near 0.978 ML (and z_a -> 0 reference near 0.643 ML)
+    th0 = meta["theta_zero_cross_2A_ML"]
+    sol_z0 = sr.topping_binary_solution(th0, 0.5, kappa_area=tri_img["kappa_area_with_image"], image_factor=1.0)
+    assert_close("Topping_zero_cross_2A_residual", sol_z0["mu_C_eff_D"], 0.0, atol=1e-14)
+    assert_close("Topping_zero_cross_2A_val", th0, 0.97787, rtol=1e-3)
+    th0_lim = meta["theta_zero_cross_za0_limit_ML"]
+    sol_lim = sr.topping_binary_solution(th0_lim, 0.5, kappa_area=ts["triangular_Au111_no_image"]["kappa_area_real"], image_factor=2.0)
+    assert_close("Topping_zero_cross_za0_residual", sol_lim["mu_C_eff_D"], 0.0, atol=1e-14)
+    assert_close("Topping_zero_cross_za0_val", th0_lim, 0.64311, rtol=1e-3)
+    # Check z_a sensitivity table endpoints
+    zsens = res["topping_za_sensitivity_1ML"]
+    if not (zsens[0]["z_a_A"] == 0.0 and zsens[-1]["z_a_A"] == 3.0 and zsens[-1]["mu_C_eff_1ML_D"] > 0.0):
+        raise AssertionError("FAIL Topping z_a sensitivity table check")
 
-    # Lattice-gas physics checks: non-interacting ~1.0, dipolar repulsion suppresses S(q_min) strictly
+    # Lattice-gas physics & multi-seed statistical checks (corrected finite-height z_a = 2.0 A kernel)
     lg = res["au111_lattice_gas_mc"]
-    assert_close("lg_nonint_Sq", lg["non_interacting"]["S_qmin_norm_by_random"], 1.0, atol=0.06)
+    req_cases = (
+        "non_interacting",
+        "interacting_dipolar_0p5_0p25D",
+        "interacting_dipolar_1p0_0p5D_J0",
+        "interacting_dipolar_1p0_0p5D_JCO_neg20meV",
+    )
+    for cname in req_cases:
+        c = lg[cname]
+        if not c["finite_height"] or abs(c["z_a_A"] - 2.0) > 1e-12:
+            raise AssertionError("FAIL lattice gas case %s not finite-height z_a=2 A" % cname)
+        assert_close("lg_nn_fac_%s" % cname, c["nn_effective_factor"], nn_fac_ind, rtol=1e-12)
+        if c["n_seeds"] < 4 or len(c["per_seed"]) != c["n_seeds"]:
+            raise AssertionError("FAIL lattice gas seed count for %s" % cname)
+        vals = [r["S_qmin_norm_by_random"] for r in c["per_seed"]]
+        m_ind = sum(vals) / len(vals)
+        sd_ind = math.sqrt(sum((x - m_ind) ** 2 for x in vals) / (len(vals) - 1))
+        sem_ind = sd_ind / math.sqrt(len(vals))
+        assert_close("lg_mean_%s" % cname, c["S_qmin_norm_by_random"], m_ind, rtol=1e-12)
+        assert_close("lg_sd_%s" % cname, c["S_qmin_norm_by_random_sd"], sd_ind, rtol=1e-12)
+        assert_close("lg_sem_%s" % cname, c["S_qmin_norm_by_random_sem"], sem_ind, rtol=1e-12)
+
+    assert_close("lg_nonint_Sq", lg["non_interacting"]["S_qmin_norm_by_random"], 1.0, atol=0.05)
     assert_close("lg_nonint_E", lg["non_interacting"]["site_interaction_std_eV"], 0.0, atol=1e-15)
-    if not (lg["interacting_dipolar_0p5_0p25D"]["S_qmin_norm_by_random"] < 0.85):
-        raise AssertionError("FAIL dipolar repulsion did not suppress S(q_min)")
-    if not (lg["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["S_qmin_norm_by_random"] < lg["interacting_dipolar_0p5_0p25D"]["S_qmin_norm_by_random"]):
-        raise AssertionError("FAIL stronger repulsion did not further suppress S(q_min)")
-    # Attractive O-C mixing energy J_CO < 0 must enhance O-C pair fraction above random (~0.50)
+    s_low = lg["interacting_dipolar_0p5_0p25D"]["S_qmin_norm_by_random"]
+    s_hi_j0 = lg["interacting_dipolar_1p0_0p5D_J0"]["S_qmin_norm_by_random"]
+    s_hi_jneg = lg["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["S_qmin_norm_by_random"]
+    # Pure dipolar repulsion monotonically suppresses S(q_min)/(1-theta)
+    if not (0.80 < s_low < 0.94):
+        raise AssertionError("FAIL finite-height dipolar 0.5/0.25 D S(q_min) unexpected: %.4f" % s_low)
+    if not (0.55 < s_hi_j0 < s_low):
+        raise AssertionError("FAIL pure dipolar 1.0/0.5 D did not suppress below 0.5/0.25 D: %.4f vs %.4f" % (s_hi_j0, s_low))
+    # Attractive J_CO = -20 meV competes with softened finite-height repulsion (raises S(q_min) back toward ~0.91) and drives O-C ordering
+    if not (s_hi_jneg > s_hi_j0 + 0.15 and 0.82 < s_hi_jneg < 0.98):
+        raise AssertionError("FAIL finite-height 1.0/0.5 D + J_CO=-20 meV S(q_min) unexpected: %.4f" % s_hi_jneg)
     if not (lg["interacting_dipolar_1p0_0p5D_JCO_neg20meV"]["pair_frac_OC"] > 0.60):
         raise AssertionError("FAIL negative J_CO did not enhance O-C ordering")
-    return {"img_ratio": img_ratio}
+
+    # Sanity check: ensure finite-height pair kernel dE matches total Hamiltonian H on a 4x4 test
+    L_t = 4
+    n_t = L_t * L_t
+    area_t = 0.5 * math.sqrt(3.0)
+    hz2, h2z2 = 4.0 * z_over_a ** 2, 8.0 * z_over_a ** 2
+    kern_t = [[0.0] * n_t for _ in range(n_t)]
+    for u in range(n_t):
+        i1, j1 = divmod(u, L_t)
+        for v in range(u + 1, n_t):
+            i2, j2 = divmod(v, L_t)
+            best_r2 = 1e30
+            for si in (-L_t, 0, L_t):
+                for sj in (-L_t, 0, L_t):
+                    dx = (i2 - i1 + si) + 0.5 * (j2 - j1 + sj)
+                    dy = (j2 - j1 + sj) * area_t
+                    r2 = dx * dx + dy * dy
+                    if r2 < best_r2:
+                        best_r2 = r2
+            val = best_r2 ** -1.5 + (best_r2 - h2z2) * ((best_r2 + hz2) ** -2.5)
+            kern_t[u][v] = kern_t[v][u] = val
+    st = [1, 2, 0, 1, 0, 2, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0]
+    mu_a = (0.0, 1.0, 0.5)
+    def H_dip(s):
+        return sum(mu_a[s[u]] * mu_a[s[v]] * kern_t[u][v] for u in range(n_t) for v in range(u + 1, n_t) if s[u] and s[v])
+    H0 = H_dip(st)
+    u, v = 0, 2
+    dE_swap = (mu_a[st[v]] - mu_a[st[u]]) * sum(mu_a[st[w]] * (kern_t[u][w] - kern_t[v][w]) for w in range(n_t) if w not in (u, v) and st[w])
+    st[u], st[v] = st[v], st[u]
+    assert_close("mc_dE_vs_total_H", H_dip(st) - H0, dE_swap, atol=1e-13)
+
+    return {
+        "img_ratio": img_ratio,
+        "nn_eff_factor": tri_img["nn_effective_factor"],
+        "theta_zero_cross_2A_ML": th0,
+        "lg_Sq_0p5_0p25D_J0": s_low,
+        "lg_Sq_1p0_0p5D_Jneg20": s_hi_jneg,
+    }
 
 
 def check_dutta_horn_and_crossover(res):
@@ -272,6 +411,10 @@ def main():
             "inplane_quad_ratio_40um_za3A": float("%.6e" % r1["quad_ratio"]),
             "repaired_Sd4_max_rel_spread": float("%.2e" % r2["max_repaired_Sd4_spread"]),
             "topping_image_sum_ratio": round(r3["img_ratio"], 6),
+            "topping_nn_eff_factor_2A": round(r3["nn_eff_factor"], 6),
+            "topping_zero_cross_2A_ML": round(r3["theta_zero_cross_2A_ML"], 5),
+            "lg_Sq_0p5_0p25D_J0": round(r3["lg_Sq_0p5_0p25D_J0"], 4),
+            "lg_Sq_1p0_0p5D_Jneg20": round(r3["lg_Sq_1p0_0p5D_Jneg20"], 4),
             "dh_broad_saddle_abs_diff": float("%.5f" % r4["dh_broad_diff"]),
             "boldin_SE_vs_paper_pct": round(r5["boldin_SE_err_pct"], 3),
         },

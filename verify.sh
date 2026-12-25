@@ -19,7 +19,7 @@ cmp -s "$TMP1" "$TMP2"
 cat "$TMP1"
 echo "BYTE_IDENTICAL=PASS"
 
-echo "=== [2/4] Adversarial tamper tests (8/8 must FAIL) ==="
+echo "=== [2/4] Adversarial tamper tests (12/12 must FAIL) ==="
 run_tamper() {
   local name="$1"
   local pycode="$2"
@@ -81,6 +81,41 @@ run_tamper "8_corrupt_boldin_SE" '
 import json, pathlib, sys
 p = pathlib.Path(sys.argv[1]) / "submission/results.json"
 d = json.loads(p.read_text()); d["experimental_benchmarks"]["boldin_2018_Au"]["SE_from_P_SI"] *= 1.5; p.write_text(json.dumps(d))
+'
+
+run_tamper "9_old_wrong_image_kernel_sum" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+d["topping_lattice_sums"]["triangular_Au111_za_2A_with_image"]["S3_with_image"] = 15.891421363037143
+d["topping_lattice_sums"]["triangular_Au111_za_2A_with_image"]["kappa_area_with_image"] = 12.807332677993498
+p.write_text(json.dumps(d))
+'
+
+run_tamper "10_old_za0_topping_at_0p75ML" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+for r in d["topping_binary_sweep_frac0p5"]:
+    if abs(r["theta"] - 0.75) < 1e-9:
+        r["mu_C_eff_D"] = -0.009966664057217842
+p.write_text(json.dumps(d))
+'
+
+run_tamper "11_corrupt_mc_per_seed_mean" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+d["au111_lattice_gas_mc"]["interacting_dipolar_0p5_0p25D"]["S_qmin_norm_by_random"] -= 0.02
+p.write_text(json.dumps(d))
+'
+
+run_tamper "12_old_nn_factor_2_in_mc" '
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1]) / "submission/results.json"
+d = json.loads(p.read_text())
+d["au111_lattice_gas_mc"]["interacting_dipolar_0p5_0p25D"]["nn_effective_factor"] = 2.0
+p.write_text(json.dumps(d))
 '
 
 echo "=== [3/4] Bytecode hygiene ==="

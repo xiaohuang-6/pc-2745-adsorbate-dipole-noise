@@ -16,9 +16,9 @@
    - Replacing MC (and avoiding fixed-order Gauss–Hermite aliasing at small $k_B T/\sigma_b$) with **resonance-aligned composite Simpson quadrature** over $u = \ln(\omega T_1)$ restores exact $d^{-4}$ invariance to machine precision (`< 1e-13`).
 
 3. **Au(111) Multi-Species Topping Depolarization & Canonical Lattice Gas (§4):**
-   - Exact 2D dipole lattice sums: $\kappa_{\text{sq}} = 9.03362$, $S_3^{\text{tri}} = 11.03418$, and area-normalized $\kappa_{\text{tri}} = S_3^{\text{tri}}(\sqrt{3}/2)^{3/2} = 8.89275$ (rising to `12.80733` with finite-height $z_a = 2\,\text{\AA}$ metal image sum).
-   - Coupled binary Topping matrix predicts mutual depolarization and—for illustrative $(\mu_O,\alpha_O) = (0.18\,\text{D}, 0.80\,\text{\AA}^3)$ and $(\mu_C,\alpha_C) = (0.07\,\text{D}, 1.95\,\text{\AA}^3)$—a **sign reversal** of $\mu_{C,\text{eff}}$ at high coverage ($+0.068\,\text{D}$ at $0.05\,\text{ML}$ to $-0.029\,\text{D}$ at $1.0\,\text{ML}$).
-   - Canonical Kawasaki-exchange Metropolis MC on a periodic $12\times 12$ Au(111) lattice confirms dipolar compressibility suppression of the smallest-wavevector structure factor: $S(q_{\min})/(1-\theta)$ drops from `1.007` (non-interacting) to `0.738` ($\mu_O=0.5\,\text{D},\mu_C=0.25\,\text{D}$) and `0.529` ($\mu_O=1.0\,\text{D},\mu_C=0.5\,\text{D}, J_{CO}=-20\,\text{meV}$, with O–C pair fraction rising to `0.692`).
+   - Exact 2D dipole lattice sums: $\kappa_{\text{sq}} = 9.03362$, $S_3^{\text{tri}} = 11.03418$, and area-normalized $\kappa_{\text{tri}} = S_3^{\text{tri}}(\sqrt{3}/2)^{3/2} = 8.89275$. Using the corrected finite-height vertical image-dipole field $(r^2 - 8 z_a^2)/(r^2 + 4 z_a^2)^{5/2}$ at $z_a = 2.0\,\text{\AA}$ gives $\kappa_{\text{tri}}^{\text{eff}} = 9.48589$ (`1.0667×` the direct sum, nearest-neighbor factor `0.80519`).
+   - Coupled binary Topping matrix with the corrected finite-height sum (`image_factor = 1.0`, illustrative $(\mu_O,\alpha_O) = (0.18\,\text{D}, 0.80\,\text{\AA}^3)$ and $(\mu_C,\alpha_C) = (0.07\,\text{D}, 1.95\,\text{\AA}^3)$ at $f_O=0.5$) suppresses $\mu_{C,\text{eff}}$ from `+0.0687 D` (`0.05 ML`) to `+0.0160 D` (`0.75 ML`) and `-0.0014 D` (`1.00 ML`), crossing zero at `0.9779 ML` (withdrawing the earlier submonolayer `0.643 ML` reversal claim, which arose from the $z_a \to 0$ factor of `2`).
+   - 8-seed canonical Kawasaki-exchange Metropolis MC on a periodic $12\times 12$ Au(111) lattice with the corrected finite-height $z_a = 2.0\,\text{\AA}$ pair interaction gives $S(q_{\min})/(1-\theta)$: `0.989 ± 0.040` (non-interacting), `0.869 ± 0.020` (`0.5/0.25 D, J_CO=0`), `0.639 ± 0.021` (`1.0/0.5 D, J_CO=0` pure-dipolar control), and `0.908 ± 0.035` (`1.0/0.5 D, J_CO=-20 meV`, $f_{OC} = 0.672 \pm 0.003$, where attractive pairing competes with the softened `21.0 meV` NN repulsion).
 
 4. **Dutta–Horn Bounds, Patch Crossover, and Literature Benchmark (§5–§6):**
    - Proves exact flat-barrier integral (`4.10e-15` agreement), validates the Dutta–Horn relation and Gaussian saddle-point formula ($\alpha = 1.0354$ exact vs `1.0313` DH vs `1.0378` saddle at $\sigma_b = 0.15\,\text{eV}$), shows `solve.py`'s $\sigma_b = 0.045\,\text{eV}$ collapses to white noise ($\alpha = 2.75\times 10^{-5}$) at $500\,\text{K}$, and derives $\sigma_b^{\min} = 0.0877\,\text{eV}$ ($300\,\text{K}$) / $0.1462\,\text{eV}$ ($500\,\text{K}$) for $\Delta\alpha \le 0.4$ over $[0.1, 10]\,\text{MHz}$.
@@ -32,7 +32,7 @@
 - `submission/data/literature_inputs.json` — verified numerical inputs extracted verbatim from opened arXiv TeX sources.
 - `submission/results.json` — deterministic solver output.
 - `verify.py` — independent pure-stdlib verifier.
-- `verify.sh` — runs double-run byte-identity checks, 8 adversarial tamper tests, bytecode check, and solver rerun check.
+- `verify.sh` — runs double-run byte-identity checks, 12 adversarial tamper tests, bytecode check, and solver rerun check.
 - `check_output.txt` — exact stdout of `bash verify.sh`.
 - `log.md` — concise chronological work log.
 

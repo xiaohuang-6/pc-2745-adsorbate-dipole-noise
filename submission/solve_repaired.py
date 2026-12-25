@@ -350,10 +350,16 @@ def dipole_lattice_sum_2d(
     z_over_a: float = 0.0,
 ) -> Dict[str, float]:
     """
-    Computes dimensionless 2D dipole lattice sum S_3 = sum_{R!=0} [1/r^3 + 1/(r^2 + 4 z^2)^(3/2)]
-    (or single 1/r^3 when z_over_a == 0) using circular cutoff + exact continuum tail
-    integral 2 pi / (A_cell * R_cut) [for image sum, tail is doubled via exact integral
-    int_R^inf 2 pi r dr / (r^2 + 4 z^2)^(3/2) = 2 pi / sqrt(R^2 + 4 z^2)].
+    Computes dimensionless 2D vertical-dipole lattice sum for the normal local
+    depolarizing field at an adsorbate site (height z above an ideal metal at z=0):
+      S_3(z/a) = sum_{R!=0} [ 1/r^3 + (r^2 - 8 z^2) / (r^2 + 4 z^2)^(5/2) ]
+    (or direct sum 1/r^3 alone when z_over_a == 0). The R=0 self-image term is
+    excluded because it is absorbed into the isolated adsorbate (mu_0, alpha).
+
+    Uses a circular cutoff r <= R_cut plus exact continuum tail integrals:
+      - direct tail: 2 pi / (A_cell * R_cut)
+      - image tail:  int_{R_cut}^inf (2 pi r dr / A_cell) (r^2 - 8 z^2)/(r^2 + 4 z^2)^(5/2)
+                   = 2 pi R_cut^2 / (A_cell * (R_cut^2 + 4 z^2)^(3/2)).
     """
     area = abs(a1[0] * a2[1] - a1[1] * a2[0])
     r_cut = float(cutoff_cells) - 2.0
@@ -361,6 +367,7 @@ def dipole_lattice_sum_2d(
     s_real = 0.0
     s_img = 0.0
     hz2 = 4.0 * z_over_a * z_over_a
+    h2z2 = 8.0 * z_over_a * z_over_a
     # Conservative index range covering disk of radius r_cut for unit-length basis vectors
     m = cutoff_cells + int(cutoff_cells * 0.2) + 4
     for i in range(-m, m + 1):
@@ -375,19 +382,25 @@ def dipole_lattice_sum_2d(
             if r2 <= r2_cut:
                 s_real += r2 ** -1.5
                 if z_over_a > 0.0:
-                    s_img += (r2 + hz2) ** -1.5
+                    s_img += (r2 - h2z2) * ((r2 + hz2) ** -2.5)
     tail_real = 2.0 * math.pi / (area * r_cut)
     s3_real = s_real + tail_real
     kappa_area_real = s3_real * (area ** 1.5)
     res = {
         "S3_real": s3_real,
         "kappa_area_real": kappa_area_real,
+        "z_over_a": z_over_a,
     }
     if z_over_a > 0.0:
-        tail_img = 2.0 * math.pi / (area * math.sqrt(r2_cut + hz2))
+        tail_img = 2.0 * math.pi * r2_cut / (area * ((r2_cut + hz2) ** 1.5))
         s3_img = s_img + tail_img
-        res["S3_with_image"] = s3_real + s3_img
-        res["kappa_area_with_image"] = (s3_real + s3_img) * (area ** 1.5)
+        s3_tot = s3_real + s3_img
+        nn_img_term = (1.0 - h2z2) * ((1.0 + hz2) ** -2.5)
+        res["S3_img_only"] = s3_img
+        res["S3_with_image"] = s3_tot
+        res["kappa_area_with_image"] = s3_tot * (area ** 1.5)
+        res["image_to_direct_ratio"] = s3_tot / s3_real
+        res["nn_effective_factor"] = 1.0 + nn_img_term
     return res
 
 
@@ -396,8 +409,8 @@ def topping_binary_solution(
     frac_O: float,
     mu0_D: Tuple[float, float] = (0.18, 0.07),
     alpha_vol_A3: Tuple[float, float] = (0.80, 1.95),
-    kappa_area: float = 8.89268,
-    image_factor: float = 2.0,
+    kappa_area: float = 9.485893,
+    image_factor: float = 1.0,
 ) -> Dict[str, float]:
     """
     Exact self-consistent mean-field Topping depolarization for a binary mixture
@@ -406,6 +419,9 @@ def topping_binary_solution(
     Linear system (virtual-crystal lateral field):
       mu_i = mu0_i - alpha_SI_i * E_dep,
       E_dep = (image_factor * kappa_area / (4 pi eps_0)) * sigma^(3/2) * (frac_O * mu_O + (1-frac_O) * mu_C).
+    When passing a finite-height total sum kappa_area = kappa_tri_with_image(z_a),
+    image_factor MUST remain 1.0 (default) so the image contribution is not double-counted.
+    To evaluate the z_a -> 0 point-plane asymptote, pass kappa_area = kappa_tri_real and image_factor = 2.0.
     Exact closed-form solution:
       mu_bar = (frac_O mu0_O + (1-frac_O) mu0_C) / (1 + g * alpha_bar),
       mu_i = mu0_i - g * alpha_SI_i * mu_bar,
@@ -439,6 +455,25 @@ def topping_binary_solution(
     }
 
 
+def topping_binary_zero_crossing_ML(
+    frac_O: float = 0.5,
+    mu0_D: Tuple[float, float] = (0.18, 0.07),
+    alpha_vol_A3: Tuple[float, float] = (0.80, 1.95),
+    kappa_eff: float = 9.485893,
+) -> Optional[float]:
+    """Exact coverage theta_0 [ML] where mu_C_eff(theta_0) = 0 for constant kappa_eff."""
+    area_site = (math.sqrt(3.0) / 2.0) * (AU_111_NN_M ** 2)
+    sigma_ml = 1.0 / area_site
+    mu0_bar = frac_O * mu0_D[0] + (1.0 - frac_O) * mu0_D[1]
+    alpha_bar = frac_O * alpha_vol_A3[0] + (1.0 - frac_O) * alpha_vol_A3[1]
+    denom = (mu0_bar * alpha_vol_A3[1] - mu0_D[1] * alpha_bar) * 1.0e-30
+    if denom <= 0.0 or mu0_D[1] <= 0.0:
+        return None
+    c_geo_zero = mu0_D[1] / denom
+    sigma_zero = (c_geo_zero / kappa_eff) ** (2.0 / 3.0)
+    return sigma_zero / sigma_ml
+
+
 # ---------------------------------------------------------------------------
 # 5. Deterministic canonical Metropolis lattice-gas MC on Au(111)
 # ---------------------------------------------------------------------------
@@ -451,21 +486,26 @@ def au111_lattice_gas_mc(
     mu_O_D: float = 0.50,
     mu_C_D: float = 0.25,
     j_co_eV: float = -0.010,
+    z_a_m: float = 2.0e-10,
+    finite_height: bool = True,
     interacting: bool = True,
-    n_eq_sweeps: int = 400,
-    n_prod_sweeps: int = 800,
+    n_eq_sweeps: int = 600,
+    n_prod_sweeps: int = 1200,
     seed: int = 2745,
 ) -> Dict[str, float]:
     """
     Canonical Kawasaki-exchange Metropolis MC of mixed O-bearing (state 1),
     C-bearing (state 2), and vacant (state 0) sites on an L x L periodic Au(111)
-    triangular lattice with exact minimum-image dipole-dipole repulsion:
-      U_ij = image_factor * (mu_i mu_j) / (4 pi eps_0 r_ij^3)   (image_factor = 2)
-    plus nearest-neighbor chemical mixing interaction J_CO for O-C pairs.
+    triangular lattice with exact minimum-image finite-height dipole-dipole
+    interaction (including vertical image dipoles at z = -z_a):
+      U_ij = (mu_i mu_j / (4 pi eps_0)) * [1/r_ij^3 + (r_ij^2 - 8 z_a^2) / (r_ij^2 + 4 z_a^2)^(5/2)]
+    when finite_height=True (or far-field z_a -> 0 limit 2 mu_i mu_j / (4 pi eps_0 r_ij^3)
+    when finite_height=False), plus nearest-neighbor chemical mixing interaction J_CO
+    for O-C pairs.
     Reports:
       - static long-wavelength density structure factor proxy S_q_min (at smallest nonzero k)
       - nearest-neighbor O-O, C-C, O-C pair fractions and short-range order parameter
-      - local dipole-potential energy mean and std (direct microscopic barrier-broadening scale!)
+      - local interaction energy mean and std (direct microscopic barrier-broadening scale)
     """
     rng = random.Random(seed)
     n_sites = L * L
@@ -473,15 +513,19 @@ def au111_lattice_gas_mc(
     n_O = int(round(frac_O * n_occ))
     n_C = n_occ - n_O
     a = AU_111_NN_M
+    z_over_a = (z_a_m / a) if finite_height else 0.0
+    hz2 = 4.0 * z_over_a * z_over_a
+    h2z2 = 8.0 * z_over_a * z_over_a
+    nn_eff_factor = (1.0 + (1.0 - h2z2) * ((1.0 + hz2) ** -2.5)) if finite_height else 2.0
 
     # Basis vectors in units of a: a1 = (1, 0), a2 = (0.5, sqrt(3)/2)
     sqrt3_2 = 0.5 * math.sqrt(3.0)
-    # Precompute exact minimum-image interaction matrix (scaled to eV)
-    dip_scale_eV = 2.0 * COULOMB_K * (DEBYE_CM ** 2) / (a ** 3 * E_CHARGE)
+    # Precompute exact minimum-image pair kernel matrix (in units of a^-3, scaled to eV)
+    dip_scale_eV = COULOMB_K * (DEBYE_CM ** 2) / (a ** 3 * E_CHARGE)
     mu_arr = (0.0, mu_O_D, mu_C_D)
 
     coords = [((i + 0.5 * j), j * sqrt3_2) for i in range(L) for j in range(L)]
-    r3_inv = [[0.0] * n_sites for _ in range(n_sites)]
+    pair_kern = [[0.0] * n_sites for _ in range(n_sites)]
     nn_list: List[List[int]] = [[] for _ in range(n_sites)]
     for u in range(n_sites):
         i1, j1 = divmod(u, L)
@@ -499,16 +543,23 @@ def au111_lattice_gas_mc(
                     if r2 < best_r2:
                         best_r2 = r2
             if best_r2 > 0.0:
-                val = best_r2 ** -1.5
-                r3_inv[u][v] = val
-                r3_inv[v][u] = val
+                if finite_height:
+                    val = best_r2 ** -1.5 + (best_r2 - h2z2) * ((best_r2 + hz2) ** -2.5)
+                else:
+                    val = 2.0 * (best_r2 ** -1.5)
+                pair_kern[u][v] = val
+                pair_kern[v][u] = val
                 if abs(best_r2 - 1.0) < 1e-6:
                     nn_list[u].append(v)
                     nn_list[v].append(u)
 
-    # Initial random configuration
+    # Initial random configuration + fast occupied-site tracking (preserves RNG sequence)
     state = [1] * n_O + [2] * n_C + [0] * (n_sites - n_occ)
     rng.shuffle(state)
+    occ_list = [u for u in range(n_sites) if state[u] != 0]
+    occ_pos = [-1] * n_sites
+    for idx_o, site_u in enumerate(occ_list):
+        occ_pos[site_u] = idx_o
 
     def site_energy(u: int, s_u: int) -> float:
         if s_u == 0:
@@ -516,12 +567,11 @@ def au111_lattice_gas_mc(
         eu = 0.0
         if interacting:
             mu_u = mu_arr[s_u]
-            row = r3_inv[u]
+            row = pair_kern[u]
             e_dip = 0.0
-            for v in range(n_sites):
-                sv = state[v]
-                if sv != 0 and v != u:
-                    e_dip += mu_arr[sv] * row[v]
+            for v in occ_list:
+                if v != u:
+                    e_dip += mu_arr[state[v]] * row[v]
             eu += dip_scale_eV * mu_u * e_dip
             if j_co_eV != 0.0:
                 other = 2 if s_u == 1 else 1
@@ -543,43 +593,53 @@ def au111_lattice_gas_mc(
             if su == sv:
                 continue
             n_try += 1
+            accept = False
             if not interacting:
-                state[u], state[v] = sv, su
-                n_accept += 1
-                continue
-            # Exact energy difference for swapping u and v (excluding direct u-v term which is invariant)
-            dE = 0.0
-            mu_diff = mu_arr[sv] - mu_arr[su]
-            if mu_diff != 0.0:
-                ru = r3_inv[u]
-                rv = r3_inv[v]
-                s_u_field = 0.0
-                s_v_field = 0.0
-                for w in range(n_sites):
-                    if w == u or w == v:
-                        continue
-                    sw = state[w]
-                    if sw != 0:
-                        mw = mu_arr[sw]
+                accept = True
+            else:
+                # Exact energy difference for swapping u and v (excluding direct u-v term which is invariant)
+                dE = 0.0
+                mu_diff = mu_arr[sv] - mu_arr[su]
+                if mu_diff != 0.0:
+                    ru = pair_kern[u]
+                    rv = pair_kern[v]
+                    s_u_field = 0.0
+                    s_v_field = 0.0
+                    for w in occ_list:
+                        if w == u or w == v:
+                            continue
+                        mw = mu_arr[state[w]]
                         s_u_field += mw * ru[w]
                         s_v_field += mw * rv[w]
-                dE += dip_scale_eV * mu_diff * (s_u_field - s_v_field)
-            if j_co_eV != 0.0:
-                # Chemical O-C bonds before and after swap (u-v bond unchanged)
-                def chem_contrib(site_idx: int, exclude: int, s_val: int) -> float:
-                    if s_val == 0:
-                        return 0.0
-                    other = 2 if s_val == 1 else 1
-                    cnt = 0
-                    for w in nn_list[site_idx]:
-                        if w != exclude and state[w] == other:
-                            cnt += 1
-                    return j_co_eV * cnt
-                dE += (chem_contrib(u, v, sv) + chem_contrib(v, u, su)) - (
-                    chem_contrib(u, v, su) + chem_contrib(v, u, sv)
-                )
-            if dE <= 0.0 or rng.random() < math.exp(-min(beta * dE, 700.0)):
+                    dE += dip_scale_eV * mu_diff * (s_u_field - s_v_field)
+                if j_co_eV != 0.0:
+                    # Chemical O-C bonds before and after swap (u-v bond unchanged)
+                    def chem_contrib(site_idx: int, exclude: int, s_val: int) -> float:
+                        if s_val == 0:
+                            return 0.0
+                        other = 2 if s_val == 1 else 1
+                        cnt = 0
+                        for w in nn_list[site_idx]:
+                            if w != exclude and state[w] == other:
+                                cnt += 1
+                        return j_co_eV * cnt
+                    dE += (chem_contrib(u, v, sv) + chem_contrib(v, u, su)) - (
+                        chem_contrib(u, v, su) + chem_contrib(v, u, sv)
+                    )
+                if dE <= 0.0 or rng.random() < math.exp(-min(beta * dE, 700.0)):
+                    accept = True
+            if accept:
                 state[u], state[v] = sv, su
+                if su == 0:
+                    pv = occ_pos[v]
+                    occ_list[pv] = u
+                    occ_pos[u] = pv
+                    occ_pos[v] = -1
+                elif sv == 0:
+                    pu = occ_pos[u]
+                    occ_list[pu] = v
+                    occ_pos[v] = pu
+                    occ_pos[u] = -1
                 n_accept += 1
 
     for _ in range(n_eq_sweeps):
@@ -613,38 +673,36 @@ def au111_lattice_gas_mc(
         # Structure factor S(q_min) for total occupancy and dipole-weighted occupancy
         for qcs in q_vecs:
             cr = ci = dr = di = 0.0
-            for u in range(n_sites):
+            for u in occ_list:
                 su = state[u]
-                if su != 0:
-                    cu, su_q = qcs[u]
-                    cr += cu
-                    ci += su_q
-                    mu_u = mu_arr[su]
-                    dr += mu_u * cu
-                    di += mu_u * su_q
+                cu, su_q = qcs[u]
+                cr += cu
+                ci += su_q
+                mu_u = mu_arr[su]
+                dr += mu_u * cu
+                di += mu_u * su_q
             sq_sum += (cr * cr + ci * ci) / max(n_occ, 1)
             sq_dip_sum += (dr * dr + di * di) / max(n_occ * mu2_bar, 1e-30)
 
         # Normalize occupancy structure factor by (1 - theta) for lattice-gas comparison
         occ_counts = []
         oc_cnt = oo_cnt = cc_cnt = 0
-        for u in range(n_sites):
+        for u in occ_list:
             su = state[u]
-            if su != 0:
-                c_n = sum(1 for v in nn_list[u] if state[v] != 0)
-                occ_counts.append(c_n)
-                eu = site_energy(u, su)
-                e_site_sum += eu
-                e_site_sq_sum += eu * eu
-                for v in nn_list[u]:
-                    if v > u and state[v] != 0:
-                        sv = state[v]
-                        if su == 1 and sv == 1:
-                            oo_cnt += 1
-                        elif su == 2 and sv == 2:
-                            cc_cnt += 1
-                        else:
-                            oc_cnt += 1
+            c_n = sum(1 for v in nn_list[u] if state[v] != 0)
+            occ_counts.append(c_n)
+            eu = site_energy(u, su)
+            e_site_sum += eu
+            e_site_sq_sum += eu * eu
+            for v in nn_list[u]:
+                if v > u and state[v] != 0:
+                    sv = state[v]
+                    if su == 1 and sv == 1:
+                        oo_cnt += 1
+                    elif su == 2 and sv == 2:
+                        cc_cnt += 1
+                    else:
+                        oc_cnt += 1
         m_c = sum(occ_counts) / len(occ_counts)
         v_c = sum((x - m_c) ** 2 for x in occ_counts) / len(occ_counts)
         mean_nn_occ += m_c
@@ -662,10 +720,14 @@ def au111_lattice_gas_mc(
     s_q_raw = sq_sum / (n_meas * len(q_vecs))
     s_q_dip_raw = sq_dip_sum / (n_meas * len(q_vecs))
     return {
+        "seed": seed,
         "L": L,
         "theta_exact": theta_exact,
         "frac_O_exact": n_O / max(n_occ, 1),
         "T_K": T_K,
+        "z_a_A": (z_a_m * 1.0e10) if finite_height else 0.0,
+        "finite_height": finite_height,
+        "nn_effective_factor": nn_eff_factor,
         "interacting": interacting,
         "accept_rate": n_accept / max(n_try, 1),
         "S_qmin_density": s_q_raw,
@@ -679,6 +741,71 @@ def au111_lattice_gas_mc(
         "site_interaction_mean_eV": e_mean,
         "site_interaction_std_eV": e_std,
     }
+
+
+def au111_lattice_gas_mc_multiseed(
+    seeds: Sequence[int] = (2745, 2746, 2747, 2748, 2749, 2750, 2751, 2752),
+    **kwargs,
+) -> Dict[str, object]:
+    """Runs au111_lattice_gas_mc over independent seeds and reports mean, sample SD, and SEM."""
+    runs = [au111_lattice_gas_mc(seed=s, **kwargs) for s in seeds]
+    n = len(runs)
+    stat_keys = (
+        "accept_rate",
+        "S_qmin_density",
+        "S_qmin_norm_by_random",
+        "S_qmin_dipole",
+        "mean_nn_occupancy",
+        "var_nn_occupancy",
+        "pair_frac_OC",
+        "pair_frac_OO",
+        "pair_frac_CC",
+        "site_interaction_mean_eV",
+        "site_interaction_std_eV",
+    )
+    summary: Dict[str, object] = {
+        "L": runs[0]["L"],
+        "theta_exact": runs[0]["theta_exact"],
+        "frac_O_exact": runs[0]["frac_O_exact"],
+        "T_K": runs[0]["T_K"],
+        "z_a_A": runs[0]["z_a_A"],
+        "finite_height": runs[0]["finite_height"],
+        "nn_effective_factor": runs[0]["nn_effective_factor"],
+        "interacting": runs[0]["interacting"],
+        "mu_O_D": kwargs.get("mu_O_D", 0.50),
+        "mu_C_D": kwargs.get("mu_C_D", 0.25),
+        "j_co_eV": kwargs.get("j_co_eV", -0.010),
+        "n_eq_sweeps": kwargs.get("n_eq_sweeps", 600),
+        "n_prod_sweeps": kwargs.get("n_prod_sweeps", 1200),
+        "n_seeds": n,
+        "seeds": list(seeds),
+    }
+    for k in stat_keys:
+        vals = [r[k] for r in runs]
+        mean = sum(vals) / n
+        if n > 1:
+            var = sum((x - mean) ** 2 for x in vals) / (n - 1)
+            sd = math.sqrt(var)
+        else:
+            sd = 0.0
+        sem = sd / math.sqrt(n)
+        summary[k] = mean
+        summary[k + "_sd"] = sd
+        summary[k + "_sem"] = sem
+    summary["per_seed"] = [
+        {
+            "seed": r["seed"],
+            "S_qmin_norm_by_random": r["S_qmin_norm_by_random"],
+            "S_qmin_dipole": r["S_qmin_dipole"],
+            "mean_nn_occupancy": r["mean_nn_occupancy"],
+            "pair_frac_OC": r["pair_frac_OC"],
+            "site_interaction_mean_eV": r["site_interaction_mean_eV"],
+            "site_interaction_std_eV": r["site_interaction_std_eV"],
+            "accept_rate": r["accept_rate"],
+        }
+        for r in runs
+    ]
+    return summary
 
 
 # ---------------------------------------------------------------------------
@@ -841,15 +968,51 @@ def main() -> None:
     tail_exact = legacy_exact_by_j["5"][8]
     tail_vals = [sh["samples_subset"]["5"]["S"][8] * (sh["samples_subset"]["5"]["d"] ** 4) for sh in legacy["shards"]]
 
-    # 3. Repaired deterministic spectra across d = [10, 20, 40, 80, 160, 320] um at T=300 K, frac_O=0.5, f=1 MHz
+    # 3. Topping lattice sums first (square + Au(111) triangular, with corrected finite-z_a image)
+    lat_sq = dipole_lattice_sum_2d((1.0, 0.0), (0.0, 1.0), cutoff_cells=220, z_over_a=0.0)
+    lat_tri = dipole_lattice_sum_2d((1.0, 0.0), (0.5, 0.5 * math.sqrt(3.0)), cutoff_cells=220, z_over_a=0.0)
+    lat_tri_img = dipole_lattice_sum_2d((1.0, 0.0), (0.5, 0.5 * math.sqrt(3.0)), cutoff_cells=220, z_over_a=2.0 / 2.8838)
+    kappa_eff_2A = lat_tri_img["kappa_area_with_image"]
+    sigma_ml_au111 = 1.0 / ((math.sqrt(3.0) / 2.0) * AU_111_NN_M ** 2)
+
+    topping_sweep = [
+        topping_binary_solution(th, 0.5, kappa_area=kappa_eff_2A, image_factor=1.0)
+        for th in (0.05, 0.144, 0.25, 0.50, 0.75, 1.0)
+    ]
+    topping_zero_cross_2A = topping_binary_zero_crossing_ML(0.5, (0.18, 0.07), (0.80, 1.95), kappa_eff_2A)
+
+    topping_sweep_za0 = [
+        topping_binary_solution(th, 0.5, kappa_area=lat_tri["kappa_area_real"], image_factor=2.0)
+        for th in (0.05, 0.144, 0.25, 0.50, 0.75, 1.0)
+    ]
+    topping_zero_cross_za0 = topping_binary_zero_crossing_ML(0.5, (0.18, 0.07), (0.80, 1.95), 2.0 * lat_tri["kappa_area_real"])
+
+    # Height sensitivity at theta = 1.0 ML and expanded-lattice sensitivity check at fixed z_a = 2 A
+    topping_za_sens = []
+    for z_A in (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0):
+        if z_A == 0.0:
+            keff = 2.0 * lat_tri["kappa_area_real"]
+        else:
+            keff = dipole_lattice_sum_2d((1.0, 0.0), (0.5, 0.5 * math.sqrt(3.0)), cutoff_cells=180, z_over_a=z_A / 2.8838)["kappa_area_with_image"]
+        sol1 = topping_binary_solution(1.0, 0.5, kappa_area=keff, image_factor=1.0)
+        topping_za_sens.append({
+            "z_a_A": z_A,
+            "kappa_eff": keff,
+            "ratio_to_direct": keff / lat_tri["kappa_area_real"],
+            "mu_O_eff_1ML_D": sol1["mu_O_eff_D"],
+            "mu_C_eff_1ML_D": sol1["mu_C_eff_D"],
+            "theta_zero_cross_ML": topping_binary_zero_crossing_ML(0.5, (0.18, 0.07), (0.80, 1.95), keff),
+        })
+
+    # 4. Repaired deterministic spectra across d = [10, 20, 40, 80, 160, 320] um at T=300 K, frac_O=0.5, f=1 MHz
     d_grid = [10e-6, 20e-6, 40e-6, 80e-6, 160e-6, 320e-6]
     f_grid = [10.0 ** (4.0 + 0.125 * k) for k in range(33)]
     repaired_d_sweep = []
+    top_2e18 = topping_binary_solution(theta=2.0e18 / sigma_ml_au111, frac_O=0.5, kappa_area=kappa_eff_2A, image_factor=1.0)
     for d_m in d_grid:
         res_corr = repaired_exact_spectrum(d_m, 300.0, 0.5, [1.0e6], image_dipole=False, neighbor_mode="corrected_fO")
         res_img = repaired_exact_spectrum(d_m, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="corrected_fO")
-        top = topping_binary_solution(theta=2.0e18 / (1.0 / ((math.sqrt(3.0) / 2.0) * AU_111_NN_M**2)), frac_O=0.5)
-        res_top = repaired_exact_spectrum(d_m, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only", topping_mu_eff_D=(top["mu_O_eff_D"], top["mu_C_eff_D"]))
+        res_top = repaired_exact_spectrum(d_m, 300.0, 0.5, [1.0e6], image_dipole=True, neighbor_mode="topping_only", topping_mu_eff_D=(top_2e18["mu_O_eff_D"], top_2e18["mu_C_eff_D"]))
         repaired_d_sweep.append({
             "d_um": d_m * 1e6,
             "S_perp_no_image": res_corr["S_perp"][0],
@@ -871,16 +1034,13 @@ def main() -> None:
             "ratio_repaired_to_legacy_1MHz": rep_corr["S_perp"][16] / leg_vals[16],
         }
 
-    # 4. Topping lattice sums (square + Au(111) triangular, with and without finite-z_a image)
-    lat_sq = dipole_lattice_sum_2d((1.0, 0.0), (0.0, 1.0), cutoff_cells=220, z_over_a=0.0)
-    lat_tri = dipole_lattice_sum_2d((1.0, 0.0), (0.5, 0.5 * math.sqrt(3.0)), cutoff_cells=220, z_over_a=0.0)
-    lat_tri_img = dipole_lattice_sum_2d((1.0, 0.0), (0.5, 0.5 * math.sqrt(3.0)), cutoff_cells=220, z_over_a=2.0 / 2.8838)
-    topping_sweep = [topping_binary_solution(th, 0.5, kappa_area=lat_tri["kappa_area_real"]) for th in (0.05, 0.144, 0.25, 0.50, 0.75, 1.0)]
-
-    # 5. Canonical Metropolis lattice-gas MC on Au(111) (interacting vs non-interacting)
-    mc_nonint = au111_lattice_gas_mc(L=12, theta=0.30, frac_O=0.50, T_K=300.0, interacting=False, seed=2745)
-    mc_int_low = au111_lattice_gas_mc(L=12, theta=0.30, frac_O=0.50, T_K=300.0, mu_O_D=0.50, mu_C_D=0.25, j_co_eV=0.0, interacting=True, seed=2745)
-    mc_int_strong = au111_lattice_gas_mc(L=12, theta=0.30, frac_O=0.50, T_K=300.0, mu_O_D=1.00, mu_C_D=0.50, j_co_eV=-0.02, interacting=True, seed=2745)
+    # 5. Canonical Metropolis lattice-gas MC on Au(111) (8 independent seeds, corrected finite-height z_a=2 A)
+    mc_seeds = (2745, 2746, 2747, 2748, 2749, 2750, 2751, 2752)
+    mc_common = dict(L=12, theta=0.30, frac_O=0.50, T_K=300.0, z_a_m=2.0e-10, finite_height=True, n_eq_sweeps=600, n_prod_sweeps=1200)
+    mc_nonint = au111_lattice_gas_mc_multiseed(seeds=mc_seeds, interacting=False, mu_O_D=0.50, mu_C_D=0.25, j_co_eV=0.0, **mc_common)
+    mc_int_low = au111_lattice_gas_mc_multiseed(seeds=mc_seeds, interacting=True, mu_O_D=0.50, mu_C_D=0.25, j_co_eV=0.0, **mc_common)
+    mc_int_strong_dip = au111_lattice_gas_mc_multiseed(seeds=mc_seeds, interacting=True, mu_O_D=1.00, mu_C_D=0.50, j_co_eV=0.0, **mc_common)
+    mc_int_strong = au111_lattice_gas_mc_multiseed(seeds=mc_seeds, interacting=True, mu_O_D=1.00, mu_C_D=0.50, j_co_eV=-0.02, **mc_common)
 
     # 6. Dutta-Horn & Gaussian-width bound + patch correlation crossover
     dh_300 = dutta_horn_analysis(300.0, 1.0e6, 0.045, 0.31)
@@ -985,9 +1145,20 @@ def main() -> None:
             "triangular_Au111_za_2A_with_image": lat_tri_img,
         },
         "topping_binary_sweep_frac0p5": topping_sweep,
+        "topping_binary_meta": {
+            "primary_model": "finite-height z_a = 2.0 A mutual dipole sum on Au(111) (image_factor = 1.0, self-image excluded)",
+            "kappa_eff_2A": kappa_eff_2A,
+            "theta_zero_cross_2A_ML": topping_zero_cross_2A,
+            "za0_limit_kappa_eff": 2.0 * lat_tri["kappa_area_real"],
+            "theta_zero_cross_za0_limit_ML": topping_zero_cross_za0,
+            "top_at_2e18_m2": top_2e18,
+        },
+        "topping_binary_sweep_za0_limit_frac0p5": topping_sweep_za0,
+        "topping_za_sensitivity_1ML": topping_za_sens,
         "au111_lattice_gas_mc": {
             "non_interacting": mc_nonint,
             "interacting_dipolar_0p5_0p25D": mc_int_low,
+            "interacting_dipolar_1p0_0p5D_J0": mc_int_strong_dip,
             "interacting_dipolar_1p0_0p5D_JCO_neg20meV": mc_int_strong,
         },
         "dutta_horn_300K": dh_300,
@@ -1004,10 +1175,17 @@ def main() -> None:
     print("Wrote", out_path.name, f"({out_path.stat().st_size} bytes)")
     print("  Tail j=5,T=100K,f=100MHz: exact=%.4e, shard_ratio=%.2f, max/exact=%.2f" % (
         tail_exact, max(tail_vals) / min(tail_vals), max(tail_vals) / tail_exact))
-    print("  Topping: kappa_sq=%.5f, kappa_tri=%.5f, S3_tri=%.5f" % (
-        lat_sq["kappa_area_real"], lat_tri["kappa_area_real"], lat_tri["S3_real"]))
-    print("  Lattice gas S(q_min)/random: nonint=%.3f, dip(0.5/0.25D)=%.3f, dip(1.0/0.5D,J=-20meV)=%.3f" % (
-        mc_nonint["S_qmin_norm_by_random"], mc_int_low["S_qmin_norm_by_random"], mc_int_strong["S_qmin_norm_by_random"]))
+    print("  Topping: kappa_sq=%.5f, kappa_tri=%.5f, S3_tri=%.5f, kappa_tri_img2A=%.5f (%.4fx), nn_fac=%.5f" % (
+        lat_sq["kappa_area_real"], lat_tri["kappa_area_real"], lat_tri["S3_real"],
+        lat_tri_img["kappa_area_with_image"], lat_tri_img["image_to_direct_ratio"],
+        lat_tri_img["nn_effective_factor"]))
+    print("  Topping zero-cross: z_a=2A -> %.4f ML (mu_C@1ML=%+.5f D); z_a->0 -> %.4f ML" % (
+        topping_zero_cross_2A, topping_sweep[-1]["mu_C_eff_D"], topping_zero_cross_za0))
+    print("  Lattice gas S(q_min)/random (8 seeds, z_a=2A): nonint=%.3f+-%.3f, dip(0.5/0.25D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=0)=%.3f+-%.3f, dip(1.0/0.5D,J=-20meV)=%.3f+-%.3f" % (
+        mc_nonint["S_qmin_norm_by_random"], mc_nonint["S_qmin_norm_by_random_sd"],
+        mc_int_low["S_qmin_norm_by_random"], mc_int_low["S_qmin_norm_by_random_sd"],
+        mc_int_strong_dip["S_qmin_norm_by_random"], mc_int_strong_dip["S_qmin_norm_by_random_sd"],
+        mc_int_strong["S_qmin_norm_by_random"], mc_int_strong["S_qmin_norm_by_random_sd"]))
     print("  Dutta-Horn 300K (sb=0.045): int_err=%.2e, alpha=%.4f, alpha_DH=%.4f, alpha_saddle=%.4f, sigma_min=%.4f eV" % (
         dh_300["integral_rel_err"], dh_300["alpha_exact"], dh_300["alpha_dutta_horn_relation"],
         dh_300["alpha_gaussian_saddle_approx"], dh_300["sigma_min_for_dalpha_le_0p4_eV"]))
